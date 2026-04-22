@@ -103,8 +103,39 @@ blockquote {
   font-style: italic;
 }
 
+ul, ol {
+  margin: 0.6em 0;
+  padding-left: 1.5em;
+}
+li {
+  margin: 0.35em 0;
+  text-align: left;
+  hyphens: auto;
+}
+li > p { margin: 0; }
+
 svg, math {
   max-width: 100%;
   display: inline-block;
   vertical-align: middle;
+}
+
+/* Display equations: centered body, number right-floated to mimic the
+   original "equation ............ (N)" layout. */
+p.equation {
+  text-align: center;
+  margin: 0.7em 0;
+  hyphens: manual;
+  -webkit-hyphens: manual;
+}
+p.equation .eq-num {
+  float: right;
+  text-align: right;
+  margin-left: 0.5em;
+  font-variant-numeric: tabular-nums;
+}
+p.equation .eq-num::before {
+  /* Keeps the number from hugging the equation on wide screens without
+     drawing a visible leader line. */
+  content: "\00A0";
 }

@@ -533,6 +533,24 @@ def _sort_reading_order(blocks: list[dict], page_width: float) -> list[dict]:
 # ---------------------------------------------------------------- text render
 
 
+_BULLET_CHARS = ("•", "▪", "●", "◦", "‣", "⁃")
+
+# LaTeX math font prefixes. Papers typeset with LaTeX use Computer Modern
+# (CM*) for equations; some use STIX, XITS, or OpenType math fonts. A block
+# dominated by these prefixes is almost certainly a display equation.
+_MATH_FONT_PREFIXES = (
+    "CM", "MSAM", "MSBM", "STIX", "XITS",
+    "LMMath", "MTMI", "MTSY", "TeX-cmr",
+)
+
+# Display-equation size bound. Short blocks (typical a few dozen chars) where
+# most content is math-font are equations; long math-heavy blocks are usually
+# algorithm pseudocode, where we want normal paragraph layout.
+_EQUATION_MAX_CHARS = 120
+
+_EQ_NUM_PATTERN = re.compile(r"\((\d+[a-z]?)\)\s*$")
+
+
 def _render_text_block(
     block: dict,
     body_size: float,
@@ -541,6 +559,18 @@ def _render_text_block(
     lines = block.get("lines", [])
     if not lines:
         return ""
+
+    # Bullet-list splitting. PyMuPDF returns a whole bulleted list as a single
+    # block with each item's opening line starting with "•". Render those as a
+    # <ul> with one <li> per item so they don't mash into one paragraph.
+    if not force_footnote:
+        bullet_starts = _find_bullet_starts(lines)
+        if len(bullet_starts) >= 2:
+            return _render_bullet_list(block, body_size, bullet_starts)
+
+    is_equation, eq_num = (
+        (False, None) if force_footnote else _is_display_equation(block)
+    )
 
     # 1. Gather per-line span lists with gap-based space fixing.
     line_specs: list[list[dict]] = []
@@ -599,6 +629,8 @@ def _render_text_block(
 
     if force_footnote:
         tag, cls = "p", "footnote"
+    elif is_equation:
+        tag, cls = "p", "equation"
     elif ratio >= H1_RATIO:
         tag, cls = "h1", ""
     elif ratio >= H2_RATIO:
@@ -614,8 +646,137 @@ def _render_text_block(
 
     # 4. Render spans into HTML, coalescing consecutive same-style runs.
     inner = _spans_to_html(merged)
+
+    # Pull the trailing "(N)" equation-number out into its own span so CSS
+    # can right-float it like the original PDF layout.
+    if is_equation and eq_num:
+        escaped = html.escape(eq_num)
+        idx = inner.rfind(escaped)
+        if idx >= 0:
+            inner = (
+                inner[:idx].rstrip()
+                + f'<span class="eq-num">{escaped}</span>'
+                + inner[idx + len(escaped):]
+            )
+
     attr = f' class="{cls}"' if cls else ""
     return f"<{tag}{attr}>{inner}</{tag}>"
+
+
+def _is_display_equation(block: dict) -> tuple[bool, str | None]:
+    """Detect a short block dominated by LaTeX math fonts — the fingerprint
+    of a numbered display equation. Returns (True, "(N)") when we can also
+    extract a trailing equation number like "(3)" or "(5a)"."""
+    if block.get("type") != 0:
+        return (False, None)
+    math_chars = 0
+    total_chars = 0
+    for line in block.get("lines", []):
+        for span in line.get("spans", []):
+            text = span.get("text", "").strip()
+            if not text:
+                continue
+            total_chars += len(text)
+            font = span.get("font", "") or ""
+            if any(font.startswith(p) for p in _MATH_FONT_PREFIXES):
+                math_chars += len(text)
+    if total_chars == 0 or total_chars > _EQUATION_MAX_CHARS:
+        return (False, None)
+    if math_chars / total_chars < 0.5:
+        return (False, None)
+    plain = _block_plain_text(block).rstrip()
+    m = _EQ_NUM_PATTERN.search(plain)
+    eq_num = f"({m.group(1)})" if m else None
+    return (True, eq_num)
+
+
+def _find_bullet_starts(lines: list[dict]) -> list[int]:
+    """Return indices of lines whose first non-empty span starts with a bullet
+    character. Used to split a PyMuPDF bullet-list block into <li> items."""
+    out: list[int] = []
+    for i, line in enumerate(lines):
+        for span in line.get("spans", []):
+            text = span.get("text", "").lstrip()
+            if not text:
+                continue
+            if text[0] in _BULLET_CHARS:
+                out.append(i)
+            break
+    return out
+
+
+def _render_bullet_list(
+    block: dict,
+    body_size: float,
+    bullet_starts: list[int],
+) -> str:
+    """Split a PyMuPDF bullet-list block into one sub-block per bullet item
+    and render as <ul><li>…</li>…</ul>. The leading bullet glyph gets stripped
+    from each sub-block so it doesn't appear twice (once from the bullet
+    character itself, once from the <li>'s default list-style marker)."""
+    lines = block["lines"]
+    items_html: list[str] = []
+    for k, start in enumerate(bullet_starts):
+        end = bullet_starts[k + 1] if k + 1 < len(bullet_starts) else len(lines)
+        item_lines = _strip_leading_bullet(lines[start:end])
+        pseudo = {
+            "type": 0,
+            "bbox": block.get("bbox", (0, 0, 0, 0)),
+            "lines": item_lines,
+        }
+        rendered = _render_text_block(pseudo, body_size)
+        if not rendered:
+            continue
+        inner = _strip_wrapping_p(rendered)
+        items_html.append(f"<li>{inner}</li>")
+    if not items_html:
+        return ""
+    return f"<ul>{''.join(items_html)}</ul>"
+
+
+def _strip_leading_bullet(item_lines: list[dict]) -> list[dict]:
+    """Remove the bullet character (+ following whitespace) from the first
+    non-empty span of the first line. Shallow-copies so callers' lines aren't
+    mutated."""
+    if not item_lines:
+        return item_lines
+    first_line = item_lines[0]
+    spans = first_line.get("spans", [])
+    if not spans:
+        return item_lines
+    new_spans: list[dict] = []
+    stripped = False
+    for span in spans:
+        if stripped:
+            new_spans.append(span)
+            continue
+        text = span.get("text", "")
+        m = re.match(r"^[\s•▪●◦‣⁃]+", text)
+        if m:
+            new_text = text[m.end():]
+            if new_text:
+                new_spans.append({**span, "text": new_text})
+            stripped = True
+        elif text.strip():
+            new_spans.append(span)
+            stripped = True
+        else:
+            new_spans.append(span)
+    new_first = {**first_line, "spans": new_spans}
+    return [new_first] + list(item_lines[1:])
+
+
+def _strip_wrapping_p(html_str: str) -> str:
+    """Peel an outer <p>…</p> wrapper so the inner content can live inside
+    a <li> without nested-paragraph noise. Headings (unlikely inside a list)
+    pass through unchanged."""
+    s = html_str.strip()
+    if s.startswith("<p>") and s.endswith("</p>"):
+        return s[3:-4]
+    if s.startswith("<p ") and s.endswith("</p>"):
+        close = s.index(">") + 1
+        return s[close:-4]
+    return html_str
 
 
 def _merge_line_specs(line_specs: list[list[dict]]) -> list[dict]:
