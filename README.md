@@ -10,9 +10,19 @@ timeline.</strong></p>
 Convert academic PDFs and web articles into clean, e-reader-friendly EPUB 3 files, then email them
 to your device. A healthier reading diet before bed or on the road — no doomscrolling required.
 
-Purpose-built to avoid the `E999 - Send to Kindle Internal Error` that plagues DIY EPUBs when
-sending to Amazon's service. Local web app, no cloud, no accounts, no telemetry. Pure Python with an
-optional ML backend for scanned PDFs.
+## Why this exists
+
+Reading PDFs on an e-reader is a terrible experience by default. Academic papers are typeset for
+letter-sized paper in two columns, and when you drop that onto a 7 inch e-ink screen the options are
+squinting at 5pt type or panning around a PDF viewer one quadrant at a time. Every DIY conversion
+tool I tried either silently failed with Amazon's cryptic errors, stripped the math and figures, or
+took an hour per paper on CPU. I built Nightstand because I wanted to stop reaching for my phone and
+doomscrolling at bedtime. If the alternative was going to stick, the reading experience had to be
+Actually Good: single-column reflow, real typography, preserved math and figures, in my Kindle
+library within a minute. Nightly reading habits and mental health agre greatly improved.
+
+Additional note: Great works of literature are also worth reading, now more than ever! Let me know
+if you have any recommendations. I'm happy to share mine too.
 
 ---
 
@@ -48,18 +58,6 @@ optional ML backend for scanned PDFs.
 - **Gmail SMTP delivery** to Amazon's `@kindle.com` address or any e-reader service with an email-in
     interface — the doc lands in your library automatically (after Amazon's one-click verify, which
     you'll get used to).
-
-## Why this exists
-
-Amazon's Send-to-Kindle service returns `E999 - Send to Kindle Internal Error` for almost any
-hand-built EPUB, with no hint at the cause. It's a silent validator failure — the EPUB fails some
-undocumented subset of `epubcheck` rules Amazon's converter enforces. This project reverse-engineers
-the checklist and produces EPUBs that pass.
-
-It also respects the reading experience: single-column, preserved bold/italic runs, proper heading
-hierarchy, bullet-list splitting, centered display equations with right-floated numbers, figures at
-full width, running-header deduplication — all the things Calibre and stock conversion routines do
-poorly for academic content.
 
 ---
 
