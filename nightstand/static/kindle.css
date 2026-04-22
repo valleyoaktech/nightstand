@@ -1,4 +1,4 @@
-/* Kindle-friendly typography.
+/* E-reader-friendly typography.
    Rule: do NOT override body font-family; KDP spec requires letting the user's
    font preference win. Style only headings, captions, and footnotes.        */
 
@@ -68,7 +68,7 @@ p.footnote {
   hyphens: auto;
 }
 
-/* Kindle popup footnote aside — hidden inline by default, shown on tap. */
+/* E-reader popup footnote aside — hidden inline by default, shown on tap. */
 aside[epub\:type="footnote"] { display: none; }
 
 sup.noteref, a.noteref { font-size: 0.75em; vertical-align: super; line-height: 0; }

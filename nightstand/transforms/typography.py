@@ -8,14 +8,14 @@ _BLOCK_TAGS = {"table", "figure", "div", "p", "ul", "ol", "section", "article", 
 
 
 def transform(soup: BeautifulSoup) -> BeautifulSoup:
-    # Remove things that fail epubcheck or don't render on Kindle
+    # Remove things that fail epubcheck or don't render on e-readers
     for tag in soup.find_all(["script", "noscript", "iframe", "object", "embed", "audio", "video"]):
         tag.decompose()
     # Unwrap any <span>/<a>/<em>/<b>/<i> that contains a block element — LaTeXML emits
     # `<span class="ltx_inline-block"><table>…</table></span>` which epubcheck rejects
     # because span/a/etc are phrasing-only. Repeat until no more violations.
     _unwrap_phrasing_with_blocks(soup)
-    # Remove external stylesheet/link refs (Kindle rejects external resources)
+    # Remove external stylesheet/link refs (e-readers reject external resources)
     for link in soup.find_all("link"):
         href = link.get("href", "")
         if href.startswith(("http://", "https://")):

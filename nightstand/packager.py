@@ -17,8 +17,8 @@ class _RawEpubHtml(epub.EpubHtml):
 
     ebooklib's default `get_content` parses the stored content with lxml's
     HTMLParser (which lowercases every attribute name) and re-serializes. That
-    destroys case-sensitive SVG attributes like `viewBox`, which Kindle's
-    renderer then refuses to draw — math expressions come out blank. We've
+    destroys case-sensitive SVG attributes like `viewBox`, which e-reader SVG
+    renderers then refuse to draw — math expressions come out blank. We've
     already built valid XHTML 5; we just need it written as-is.
     """
 
@@ -178,8 +178,8 @@ def _serialize_body(body: Tag) -> str:
 
 # html5lib's etree serializer emits SVG `xmlns:xlink` as a bare `xlink`
 # attribute and strips the `xlink:` prefix from `<use xlink:href>`, leaving
-# `<use href>`. That's technically valid SVG2 but Kindle's SVG renderer is
-# SVG 1.1-era and draws nothing when `xlink:href` is missing — math
+# `<use href>`. That's technically valid SVG2 but many e-reader SVG renderers
+# are SVG 1.1-era and draw nothing when `xlink:href` is missing — math
 # expressions come out as blank spaces. Undo the damage with two regexes.
 _SVG_XLINK_ATTR = re.compile(
     r'(<svg\b[^>]*?)\s+xlink="http://www\.w3\.org/1999/xlink"'

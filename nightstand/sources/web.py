@@ -7,7 +7,7 @@ import httpx
 import trafilatura
 from bs4 import BeautifulSoup, Tag
 
-UA = {"User-Agent": "Mozilla/5.0 (kindletools/0.1)"}
+UA = {"User-Agent": "Mozilla/5.0 (nightstand/0.1)"}
 
 
 # Trafilatura's `output_format="html"` is misnamed — it emits a simplified

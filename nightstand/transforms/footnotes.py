@@ -1,11 +1,11 @@
 """
-Transform footnotes to two targets so Kindle gets a good reading experience either way:
+Transform footnotes to two targets so the e-reader has a good reading experience either way:
 
 1. Inline visible block: `<hr/><p class="footnote">…</p><hr/>` immediately after the
    host paragraph. This is the user's custom visual spec.
 2. EPUB 3 popup footnote: `<aside epub:type="footnote" id="fn-N">…</aside>` paired
-   with a `<a epub:type="noteref" href="#fn-N">` reference so Kindle renders a native
-   tap-to-popup on the marker.
+   with a `<a epub:type="noteref" href="#fn-N">` reference so the e-reader renders a
+   native tap-to-popup on the marker.
 
 Input shapes handled:
 - arXiv LaTeXML: wrapping `<span class="ltx_note ltx_note_footnote">` with inner

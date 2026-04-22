@@ -1,16 +1,16 @@
 """
 Pre-render math to SVG via mjpage (mathjax-node-page).
 
-Why: Kindle's MathML support on side-loaded EPUBs is unreliable, while SVG
-renders consistently on e-ink. We take whatever math markup the source gave us
-(MathML from LaTeXML/KaTeX, or `$…$` TeX from Marker / blog posts) and return
-SVG when possible — else leave MathML in place.
+Why: MathML support on side-loaded EPUBs is inconsistent across e-readers,
+while SVG renders reliably on e-ink. We take whatever math markup the source
+gave us (MathML from LaTeXML/KaTeX, or `$…$` TeX from Marker / blog posts)
+and return SVG when possible — else leave MathML in place.
 
 Two-stage pipeline:
 1. Scan text nodes for LaTeX delimiters ($…$, $$…$$, \\(…\\), \\[…\\]) and
    convert each match to an inline <math>…</math> element via
    `latex2mathml`. This handles blog posts whose source HTML contains raw
-   TeX that would otherwise render to Kindle as literal dollar signs.
+   TeX that would otherwise render on-device as literal dollar signs.
 2. If `mjpage` is installed, pipe the whole document through it to turn all
    MathML into rendered SVG. Otherwise the MathML passes through untouched.
 """
@@ -47,7 +47,7 @@ def transform(soup: BeautifulSoup) -> BeautifulSoup:
     if not has_mathml:
         return soup
     if not shutil.which("mjpage"):
-        return soup  # MathML stays; modern Kindles render it
+        return soup  # MathML stays; modern e-readers render it
 
     html_in = str(soup)
     try:
@@ -64,7 +64,7 @@ def transform(soup: BeautifulSoup) -> BeautifulSoup:
 
     # Parse mjpage's output with html5lib (not lxml). lxml lowercases all
     # attribute names, which destroys SVG-critical casing like `viewBox`
-    # and `xmlns:xlink` — Kindle's SVG renderer then refuses to draw the
+    # and `xmlns:xlink` — e-reader SVG renderers then refuse to draw the
     # glyph paths and math expressions render as blank space.
     rendered = BeautifulSoup(result.stdout, "html5lib")
     for container in rendered.find_all("mjx-container"):

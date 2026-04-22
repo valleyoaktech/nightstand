@@ -3,7 +3,7 @@
 can't mint regular API keys).
 
 Wiring: Marker accepts `--llm_service <fully.qualified.Class>`. Pointing it at
-`kindletools.marker_services.OAuthClaudeService` swaps the default Claude
+`nightstand.marker_services.OAuthClaudeService` swaps the default Claude
 service for this one; we read the token from the `claude_oauth_token` config
 value (passed via `--claude_oauth_token` on the Marker CLI).
 """

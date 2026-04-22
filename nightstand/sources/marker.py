@@ -66,7 +66,7 @@ def convert(
         )
         cmd += [
             "--use_llm",
-            "--llm_service", "kindletools.marker_services.OAuthClaudeService",
+            "--llm_service", "nightstand.marker_services.OAuthClaudeService",
             "--config_json", str(config_file),
             "--redo_inline_math",
         ]

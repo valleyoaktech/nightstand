@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import anthropic  # noqa: E402
 
-from kindletools.config import settings  # noqa: E402
-from kindletools.marker_services import CLAUDE_CODE_PREAMBLE, OAUTH_BETA  # noqa: E402
+from nightstand.config import settings  # noqa: E402
+from nightstand.marker_services import CLAUDE_CODE_PREAMBLE, OAUTH_BETA  # noqa: E402
 
 
 def main() -> int:

@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .pipeline import run
 
-app = FastAPI(title="Kindle Tools")
+app = FastAPI(title="Nightstand")
 STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -46,7 +46,7 @@ async def convert(
     job_id = uuid.uuid4().hex[:12]
     jobs[job_id] = {"status": "running", "logs": [], "result": None, "error": None}
 
-    workdir = Path(tempfile.mkdtemp(prefix=f"kindletools_{job_id}_"))
+    workdir = Path(tempfile.mkdtemp(prefix=f"nightstand_{job_id}_"))
     pdf_path: Path | None = None
     filename: str | None = None
     if file and file.filename:

@@ -1,6 +1,6 @@
 """
 Process images: resolve URLs, download remote, recompress for e-ink,
-wrap in <figure> with inherited <figcaption>, cap width to Kindle-friendly size.
+wrap in <figure> with inherited <figcaption>, cap width to e-reader-friendly size.
 """
 from __future__ import annotations
 import base64
@@ -12,8 +12,8 @@ import httpx
 from PIL import Image
 from bs4 import BeautifulSoup, Tag
 
-KINDLE_MAX_WIDTH = 900  # ample for Paperwhite (1236 native) while keeping file size small
-UA = {"User-Agent": "kindletools/0.1"}
+KINDLE_MAX_WIDTH = 900  # ample for 6-7" e-ink displays (1236 native) while keeping file size small
+UA = {"User-Agent": "nightstand/0.1"}
 
 
 def transform(

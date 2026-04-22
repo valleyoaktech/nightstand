@@ -1,13 +1,13 @@
 [project]
-name = "kindletools"
+name = "nightstand"
 version = "0.1.0"
-description = "Convert academic PDFs and web articles into Kindle-friendly EPUB 3, designed to avoid Send-to-Kindle E999 errors."
+description = "Convert academic PDFs and web articles into e-reader-friendly EPUB 3, designed to avoid Send-to-Kindle E999 errors."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Brandon Sterne" }]
-keywords = ["kindle", "epub", "pdf", "arxiv", "ebook", "send-to-kindle"]
+keywords = ["e-reader", "epub", "pdf", "arxiv", "ebook", "send-to-kindle"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Web Environment",
@@ -45,13 +45,13 @@ marker = ["marker-pdf>=1.8"]
 dev = ["pytest>=8.3", "pytest-asyncio>=0.24"]
 
 [project.urls]
-Homepage = "https://github.com/YOUR_GITHUB_USERNAME/kindle-tools"
-Repository = "https://github.com/YOUR_GITHUB_USERNAME/kindle-tools"
-Issues = "https://github.com/YOUR_GITHUB_USERNAME/kindle-tools/issues"
+Homepage = "https://github.com/YOUR_GITHUB_USERNAME/nightstand"
+Repository = "https://github.com/YOUR_GITHUB_USERNAME/nightstand"
+Issues = "https://github.com/YOUR_GITHUB_USERNAME/nightstand/issues"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["kindletools"]
+packages = ["nightstand"]

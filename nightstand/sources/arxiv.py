@@ -8,7 +8,7 @@ ARXIV_HTML = "https://arxiv.org/html/{id}"
 ARXIV_ABS = "https://arxiv.org/abs/{id}"
 ARXIV_PDF = "https://arxiv.org/pdf/{id}.pdf"
 
-UA = {"User-Agent": "kindletools/0.1 (personal reading tool)"}
+UA = {"User-Agent": "nightstand/0.1 (personal reading tool)"}
 
 _VERSIONED_ID = re.compile(r"^(\d{4}\.\d{4,5})(v\d+)$")
 

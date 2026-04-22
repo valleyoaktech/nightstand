@@ -36,7 +36,7 @@ def run(
             on_progress(msg)
 
     if workdir is None:
-        workdir = Path(tempfile.mkdtemp(prefix="kindletools_"))
+        workdir = Path(tempfile.mkdtemp(prefix="nightstand_"))
 
     source_type, arxiv_id = detect.classify(
         url=url, filename=filename or (pdf_path.name if pdf_path else None)

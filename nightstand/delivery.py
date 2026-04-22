@@ -24,7 +24,7 @@ def send_to_kindle(epub_path: Path) -> str:
     msg["From"] = settings.gmail_address
     msg["To"] = settings.kindle_email
     msg["Subject"] = epub_path.stem
-    msg.set_content(f"{epub_path.name} sent by kindletools.")
+    msg.set_content(f"{epub_path.name} sent by nightstand.")
 
     msg.add_attachment(
         epub_path.read_bytes(),
