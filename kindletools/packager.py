@@ -3,12 +3,29 @@ Send-to-Kindle pipeline needs to avoid the E999 error."""
 from __future__ import annotations
 import datetime as dt
 import io
+import re
 import uuid
 from pathlib import Path
 import html5lib
 from html5lib import serializer, treewalkers
 from bs4 import BeautifulSoup, Tag
 from ebooklib import epub
+
+
+class _RawEpubHtml(epub.EpubHtml):
+    """EpubHtml subclass that writes our bytes unmodified.
+
+    ebooklib's default `get_content` parses the stored content with lxml's
+    HTMLParser (which lowercases every attribute name) and re-serializes. That
+    destroys case-sensitive SVG attributes like `viewBox`, which Kindle's
+    renderer then refuses to draw — math expressions come out blank. We've
+    already built valid XHTML 5; we just need it written as-is.
+    """
+
+    def get_content(self, default=None):
+        if isinstance(self.content, bytes):
+            return self.content
+        return (self.content or "").encode("utf-8")
 from PIL import Image, ImageDraw, ImageFont
 
 from .config import settings
@@ -77,7 +94,7 @@ def build_epub(
         )
 
     xhtml = _render_xhtml(title, soup)
-    content = epub.EpubHtml(
+    content = _RawEpubHtml(
         uid="content",
         title=title,
         file_name="content.xhtml",
@@ -155,7 +172,27 @@ def _serialize_body(body: Tag) -> str:
         inner_html, treebuilder="etree", namespaceHTMLElements=True
     )
     walker = treewalkers.getTreeWalker("etree")
-    return _SERIALIZER.render(walker(tree))
+    out = _SERIALIZER.render(walker(tree))
+    return _restore_svg_xlink(out)
+
+
+# html5lib's etree serializer emits SVG `xmlns:xlink` as a bare `xlink`
+# attribute and strips the `xlink:` prefix from `<use xlink:href>`, leaving
+# `<use href>`. That's technically valid SVG2 but Kindle's SVG renderer is
+# SVG 1.1-era and draws nothing when `xlink:href` is missing — math
+# expressions come out as blank spaces. Undo the damage with two regexes.
+_SVG_XLINK_ATTR = re.compile(
+    r'(<svg\b[^>]*?)\s+xlink="http://www\.w3\.org/1999/xlink"'
+)
+_USE_BARE_HREF = re.compile(r'(<use\b[^>]*?)\shref="')
+
+
+def _restore_svg_xlink(xhtml: str) -> str:
+    xhtml = _SVG_XLINK_ATTR.sub(
+        r'\1 xmlns:xlink="http://www.w3.org/1999/xlink"', xhtml
+    )
+    xhtml = _USE_BARE_HREF.sub(r'\1 xlink:href="', xhtml)
+    return xhtml
 
 
 def _media_type(fname: str) -> str:

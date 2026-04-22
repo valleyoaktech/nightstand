@@ -62,7 +62,11 @@ def transform(soup: BeautifulSoup) -> BeautifulSoup:
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return soup
 
-    rendered = BeautifulSoup(result.stdout, "lxml")
+    # Parse mjpage's output with html5lib (not lxml). lxml lowercases all
+    # attribute names, which destroys SVG-critical casing like `viewBox`
+    # and `xmlns:xlink` — Kindle's SVG renderer then refuses to draw the
+    # glyph paths and math expressions render as blank space.
+    rendered = BeautifulSoup(result.stdout, "html5lib")
     for container in rendered.find_all("mjx-container"):
         svg = container.find("svg")
         if svg:
