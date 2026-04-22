@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kindle Tools</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Kindle Tools</h1>
+    <p class="sub">Convert PDFs and web articles into Kindle-friendly EPUB 3.</p>
+  </header>
+
+  <form id="form" autocomplete="off">
+    <label class="field">
+      <span>URL (web article or arXiv link)</span>
+      <input type="url" id="url" name="url" placeholder="https://arxiv.org/abs/2604.15034">
+    </label>
+
+    <div class="or">or</div>
+
+    <label class="field">
+      <span>Upload a PDF</span>
+      <input type="file" id="file" name="file" accept=".pdf,application/pdf">
+    </label>
+
+    <label class="check">
+      <input type="checkbox" id="send_email" checked>
+      Also email to Kindle after converting
+    </label>
+
+    <label class="check">
+      <input type="checkbox" id="force_marker">
+      Scanned PDF (use heavier OCR pipeline, takes much longer)
+    </label>
+
+    <button type="submit" id="submit">Convert</button>
+  </form>
+
+  <section id="status" hidden>
+    <h2>Progress</h2>
+    <pre id="log"></pre>
+    <div id="done" hidden class="result">
+      <a id="download" class="btn">Download EPUB</a>
+      <span id="emailed"></span>
+    </div>
+    <div id="error" hidden class="error"></div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

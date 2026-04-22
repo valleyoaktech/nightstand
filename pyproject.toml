@@ -1,0 +1,34 @@
+[project]
+name = "kindletools"
+version = "0.1.0"
+description = "Convert PDFs and web articles into Kindle-friendly EPUB 3, avoiding Send-to-Kindle E999 errors."
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "python-multipart>=0.0.12",
+    "httpx>=0.28",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.3",
+    "html5lib>=1.1",
+    "ebooklib>=0.18",
+    "pillow>=10.1",
+    "trafilatura>=2.0",
+    "python-dotenv>=1.0",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "marker-pdf>=1.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+kindletools = "kindletools.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kindletools"]
