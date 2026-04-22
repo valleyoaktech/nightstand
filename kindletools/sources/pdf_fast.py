@@ -97,14 +97,20 @@ def convert(
     with fitz.open(str(pdf_path)) as doc:
         meta = _extract_metadata(doc, pdf_path)
         body_size = _detect_body_font_size(doc)
-        log(f"pdf_fast: {doc.page_count} pages, body font {body_size:.1f}pt")
+        running_headers = _detect_running_headers(doc)
+        log(
+            f"pdf_fast: {doc.page_count} pages, body font {body_size:.1f}pt, "
+            f"{len(running_headers)} running header(s)/footer(s) detected"
+        )
 
         assets_dir = workdir / "pdf_fast_assets"
         assets_dir.mkdir(parents=True, exist_ok=True)
 
         html_parts: list[str] = []
         for page in doc:
-            html_parts.append(_render_page(page, body_size, assets_dir))
+            html_parts.append(
+                _render_page(page, body_size, assets_dir, running_headers)
+            )
         body_inner = "\n".join(p for p in html_parts if p)
 
     soup = BeautifulSoup(f"<html><body>{body_inner}</body></html>", "lxml")
@@ -165,6 +171,43 @@ def _guess_authors_from_page(doc: fitz.Document) -> list[str]:
     return []
 
 
+# ---------------------------------------------------------------- running headers
+
+
+def _detect_running_headers(doc: fitz.Document) -> set[str]:
+    """Find block texts that repeat at the top or bottom of multiple pages.
+    These are running headers/footers (paper title, journal name, section
+    name, etc.) that would otherwise bleed into the body flow once per page.
+    Requires ≥ 3 occurrences so a section heading appearing near the top on
+    two consecutive pages doesn't get dropped."""
+    counts: Counter[str] = Counter()
+    for page in doc:
+        ph = page.rect.height
+        for b in page.get_text("dict").get("blocks", []):
+            if b.get("type") != 0:
+                continue
+            bbox = b.get("bbox", [0, 0, 0, 0])
+            y0, y1 = bbox[1], bbox[3]
+            is_top = y1 < ph * 0.10
+            is_bot = y0 > ph * 0.90
+            if not (is_top or is_bot):
+                continue
+            text = _running_header_key(b)
+            if text:
+                counts[text] += 1
+    threshold = max(3, doc.page_count // 3) if doc.page_count >= 6 else 3
+    return {t for t, c in counts.items() if c >= threshold and c >= 3}
+
+
+def _running_header_key(block: dict) -> str:
+    """Normalized signature for running-header repeat detection."""
+    text = _block_plain_text(block).strip()
+    text = " ".join(text.split())  # collapse internal whitespace
+    if not text or len(text) > 200:
+        return ""
+    return text
+
+
 # ---------------------------------------------------------------- font stats
 
 
@@ -184,18 +227,30 @@ def _detect_body_font_size(doc: fitz.Document) -> float:
 # ---------------------------------------------------------------- page render
 
 
-def _render_page(page: fitz.Page, body_size: float, assets_dir: Path) -> str:
+def _render_page(
+    page: fitz.Page,
+    body_size: float,
+    assets_dir: Path,
+    running_headers: set[str] | None = None,
+) -> str:
     page_rect = page.rect
     all_blocks = page.get_text("dict").get("blocks", [])
+    running_headers = running_headers or set()
+
+    figure_regions = _detect_figure_regions(page)
 
     body_blocks: list[dict] = []
     footnote_blocks: list[dict] = []
-    image_blocks: list[dict] = []
+
+    # Stable identity so we can attach footnotes to a block even after sort
+    # and hyphen-merge operations move it around.
+    for i, block in enumerate(all_blocks):
+        block["_key"] = (page.number, i)
 
     for block in all_blocks:
         btype = block.get("type", 0)
         if btype == 1:
-            image_blocks.append(block)
+            # Raster images are handled as part of figure regions below
             continue
         if not _is_horizontal_text(block):
             continue
@@ -203,34 +258,74 @@ def _render_page(page: fitz.Page, body_size: float, assets_dir: Path) -> str:
             continue
         if _is_page_number(block, page_rect):
             continue
+        if _running_header_key(block) in running_headers:
+            continue
         if not _block_has_substantive_text(block):
+            continue
+        if _block_inside_any(block, figure_regions):
+            # Text that falls inside a figure region (axis labels, legends,
+            # captions co-located with the figure) is captured in the raster.
             continue
         if _is_footnote(block, page_rect, body_size):
             footnote_blocks.append(block)
         else:
             body_blocks.append(block)
 
-    # Interleave image blocks into the body flow by vertical position.
-    for img in image_blocks:
-        body_blocks.append(img)
+    # Absorb nearby "Figure N:" / "Table N:" caption blocks into the region
+    # so they rasterize together and don't get orphaned above or below it.
+    extended_regions: list[fitz.Rect] = []
+    for region in figure_regions:
+        caption = _find_caption_block(region, body_blocks)
+        if caption is not None:
+            body_blocks.remove(caption)
+            region = region | fitz.Rect(*caption["bbox"])
+        extended_regions.append(region)
+
+    # Turn figures into pseudo-blocks so reading-order sort can place them.
+    for region in extended_regions:
+        body_blocks.append(
+            {
+                "type": "figure",
+                "bbox": (region.x0, region.y0, region.x1, region.y1),
+                "_region": region,
+            }
+        )
 
     ordered_body = _sort_reading_order(body_blocks, page_rect.width)
-    ordered_notes = _sort_reading_order(footnote_blocks, page_rect.width)
     ordered_body = _merge_hyphen_split_blocks(ordered_body)
+    ordered_notes = _sort_reading_order(footnote_blocks, page_rect.width)
+
+    attached, unmatched_notes = _match_footnotes(
+        ordered_body, ordered_notes, body_size
+    )
 
     parts: list[str] = []
     for block in ordered_body:
-        if block.get("type") == 1:
-            rendered = _render_image_block(block, assets_dir, page.number)
+        btype = block.get("type")
+        if btype == "figure":
+            rendered = _render_figure(page, block["_region"], assets_dir)
         else:
             rendered = _render_text_block(block, body_size)
         if rendered:
             parts.append(rendered)
 
-    if ordered_notes:
+        # Emit inline footnotes (hr + italic serif block + hr) right after
+        # the paragraph that contained their reference marker.
+        key = block.get("_key")
+        if key is not None and key in attached:
+            parts.append('<hr class="fn-rule" />')
+            for fn in attached[key]:
+                fn_html = _render_text_block(fn, body_size, force_footnote=True)
+                if fn_html:
+                    parts.append(fn_html)
+            parts.append('<hr class="fn-rule" />')
+
+    # Any footnote whose marker we couldn't match drops out at end-of-page —
+    # better than silently losing it.
+    if unmatched_notes:
         parts.append('<hr class="fn-rule" />')
-        for block in ordered_notes:
-            rendered = _render_text_block(block, body_size, force_footnote=True)
+        for fn in unmatched_notes:
+            rendered = _render_text_block(fn, body_size, force_footnote=True)
             if rendered:
                 parts.append(rendered)
         parts.append('<hr class="fn-rule" />')
@@ -303,10 +398,19 @@ def _block_plain_text(block: dict) -> str:
     return " ".join(parts)
 
 
+_FOOTNOTE_HEAD = re.compile(r"^\d+(?:\s|[A-Za-z])")
+
+
 def _is_footnote(block: dict, page_rect, body_size: float) -> bool:
-    """Footnote heuristic: small font AND anchored in the lower portion of the
-    page. Requires both to avoid misclassifying image captions (small font,
-    anywhere) or regular prose that happens to sit low on a short page."""
+    """Footnote heuristic: small font, anchored in the lower portion of the
+    page, AND starts with the "<digit><space-or-letter>" pattern that every
+    numbered footnote shares. The last check is what separates a real
+    footnote from lookalikes that share the size+position profile:
+
+      "3.1.2. INFRASTRUCTURE SERVICES" — subsection heading (digit + ".")
+      "rτ = (Cτ, Mτ, Aτ), (3)"        — numbered equation (not digit-start)
+      "1. Algorithm does ..."          — numbered list item (digit + ".")
+    """
     if block.get("type") != 0:
         return False
     sizes = []
@@ -320,7 +424,10 @@ def _is_footnote(block: dict, page_rect, body_size: float) -> bool:
     if avg_size > body_size * FOOTNOTE_SIZE_MAX:
         return False
     y0 = block.get("bbox", [0, 0, 0, 0])[1]
-    return y0 > page_rect.height * FOOTNOTE_POSITION_MIN
+    if y0 <= page_rect.height * FOOTNOTE_POSITION_MIN:
+        return False
+    head = _block_plain_text(block).lstrip()[:32]
+    return bool(_FOOTNOTE_HEAD.match(head))
 
 
 # ---------------------------------------------------------------- reading order
@@ -618,15 +725,218 @@ def _looks_italic(flags: int, font_name: str) -> bool:
     return bool(_ITALIC_NAME.search(font_name or ""))
 
 
-# ---------------------------------------------------------------- image render
+# ---------------------------------------------------------------- footnotes
 
 
-def _render_image_block(block: dict, assets_dir: Path, page_num: int) -> str:
-    img_bytes = block.get("image")
-    if not img_bytes:
+def _match_footnotes(
+    ordered_body: list[dict],
+    ordered_notes: list[dict],
+    body_size: float,
+) -> tuple[dict, list[dict]]:
+    """Match each footnote block to the body block that contains its reference
+    marker. Returns (attached, unmatched) where:
+      - attached: {body_block_key: [footnote_block, ...]} (render order)
+      - unmatched: list of footnote blocks with no resolvable marker
+
+    Markers are scanned in reading order so that the Nth occurrence of "1"
+    pairs with the Nth footnote starting with "1" — covers pages that reuse
+    the same marker (e.g. separate author-affiliation and body-text notes).
+    """
+    marker_pool: list[tuple[tuple, str]] = []  # [(body_key, marker_num)]
+    for block in ordered_body:
+        if block.get("type") != 0:
+            continue
+        for m in _scan_marker_numbers(block, body_size):
+            key = block.get("_key")
+            if key is not None:
+                marker_pool.append((key, m))
+
+    attached: dict = {}
+    unmatched: list[dict] = []
+    for fn in ordered_notes:
+        num = _footnote_leading_number(fn)
+        if not num:
+            unmatched.append(fn)
+            continue
+        matched = False
+        for i, (key, m) in enumerate(marker_pool):
+            if m == num:
+                attached.setdefault(key, []).append(fn)
+                marker_pool.pop(i)
+                matched = True
+                break
+        if not matched:
+            unmatched.append(fn)
+    return attached, unmatched
+
+
+def _scan_marker_numbers(block: dict, body_size: float) -> list[str]:
+    """Digit spans that look like footnote reference markers: either marked
+    with the superscript flag, or noticeably smaller than body text. Numbers
+    like "2024" in a citation are excluded by the size/flag check."""
+    out: list[str] = []
+    for line in block.get("lines", []):
+        for span in line.get("spans", []):
+            text = span.get("text", "").strip()
+            if not text.isdigit():
+                continue
+            flags = span.get("flags", 0)
+            size = span.get("size", 0.0)
+            is_super = bool(flags & FLAG_SUPERSCRIPT)
+            is_small = size > 0 and size <= body_size * 0.75
+            if is_super or is_small:
+                out.append(text)
+    return out
+
+
+def _footnote_leading_number(block: dict) -> str | None:
+    """Pull the leading digit sequence off a footnote block. Academic papers
+    almost always format a footnote as "N<space>content" where N is the
+    matching marker number."""
+    for line in block.get("lines", []):
+        for span in line.get("spans", []):
+            text = span.get("text", "").strip()
+            if not text:
+                continue
+            # The digit may be the whole first span, or the first few chars
+            # of a combined span like "1Unless otherwise...".
+            if text.isdigit():
+                return text
+            import re as _re
+            m = _re.match(r"(\d+)\b", text)
+            if m:
+                return m.group(1)
+            return None
+    return None
+
+
+# ---------------------------------------------------------------- figures
+
+
+# Minimum half-dimension (in pt) for a drawing to be considered a figure
+# candidate. Decorative section rules are long but very thin (1–2 pt); this
+# filter drops them without losing real figure components.
+MIN_DRAWING_DIM = 10
+# Min final-cluster dimension (drops single-line residues)
+MIN_REGION_DIM = 40
+# Gap (pt) used to merge nearby figure fragments into one region
+CLUSTER_GAP = 25
+# Render resolution for figure rasters (DPI)
+FIGURE_DPI = 150
+# Max vertical gap (pt) between figure and candidate caption block
+CAPTION_MAX_GAP = 25
+
+
+def _detect_figure_regions(page: fitz.Page) -> list[fitz.Rect]:
+    """Find figure regions on the page by clustering vector drawings and
+    embedded raster images. Returns a list of bounding rects, each of which
+    should be rasterized as a single figure image.
+
+    Why drawings and not just `page.get_images()`: most academic-paper figures
+    are vector (matplotlib SVG-like, TikZ output), not raster. Those don't
+    appear in image blocks at all. A real figure typically produces dozens of
+    drawing items in a tight cluster — many short lines, curves, filled
+    shapes — that can be merged into one rectangle by simple proximity.
+    """
+    candidates: list[fitz.Rect] = []
+
+    for drawing in page.get_drawings():
+        r = drawing.get("rect")
+        if r is None:
+            continue
+        if r.width < MIN_DRAWING_DIM or r.height < MIN_DRAWING_DIM:
+            continue
+        candidates.append(fitz.Rect(r))
+
+    for block in page.get_text("dict").get("blocks", []):
+        if block.get("type") != 1:
+            continue
+        bbox = block.get("bbox", (0, 0, 0, 0))
+        w = bbox[2] - bbox[0]
+        h = bbox[3] - bbox[1]
+        if w < MIN_DRAWING_DIM or h < MIN_DRAWING_DIM:
+            continue
+        candidates.append(fitz.Rect(*bbox))
+
+    if not candidates:
+        return []
+    regions = _cluster_rects(candidates, CLUSTER_GAP)
+    return [r for r in regions if r.width >= MIN_REGION_DIM and r.height >= MIN_REGION_DIM]
+
+
+def _cluster_rects(rects: list[fitz.Rect], max_gap: float) -> list[fitz.Rect]:
+    """Iteratively merge rectangles whose bounding boxes lie within `max_gap`
+    of each other in both axes, using bbox union."""
+    merged = [fitz.Rect(r) for r in rects]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(merged)):
+            for j in range(i + 1, len(merged)):
+                if _rects_close(merged[i], merged[j], max_gap):
+                    merged[i] = merged[i] | merged[j]
+                    merged.pop(j)
+                    changed = True
+                    break
+            if changed:
+                break
+    return merged
+
+
+def _rects_close(a: fitz.Rect, b: fitz.Rect, max_gap: float) -> bool:
+    x_gap = max(0.0, max(a.x0, b.x0) - min(a.x1, b.x1))
+    y_gap = max(0.0, max(a.y0, b.y0) - min(a.y1, b.y1))
+    return x_gap <= max_gap and y_gap <= max_gap
+
+
+def _block_inside_any(block: dict, regions: list[fitz.Rect]) -> bool:
+    if not regions:
+        return False
+    bbox = fitz.Rect(*block.get("bbox", (0, 0, 0, 0)))
+    for region in regions:
+        if region.contains(bbox):
+            return True
+    return False
+
+
+_CAPTION_PREFIX = re.compile(r"^(figure|fig\.?|table)\s*\d", re.IGNORECASE)
+
+
+def _find_caption_block(region: fitz.Rect, body_blocks: list[dict]) -> dict | None:
+    """Find a body block immediately below `region` that begins with
+    'Figure N' / 'Table N' (common academic caption shape)."""
+    best = None
+    best_gap = CAPTION_MAX_GAP
+    for block in body_blocks:
+        if block.get("type") != 0:
+            continue
+        bbox = block.get("bbox", (0, 0, 0, 0))
+        # Must overlap the region horizontally to be related
+        if bbox[2] < region.x0 or bbox[0] > region.x1:
+            continue
+        gap = bbox[1] - region.y1
+        if gap < 0 or gap > best_gap:
+            continue
+        head = _block_plain_text(block).lstrip()[:32]
+        if _CAPTION_PREFIX.match(head):
+            best = block
+            best_gap = gap
+    return best
+
+
+def _render_figure(
+    page: fitz.Page,
+    region: fitz.Rect,
+    assets_dir: Path,
+) -> str:
+    """Rasterize the region as a PNG and emit <figure><img/></figure>."""
+    try:
+        zoom = FIGURE_DPI / 72.0
+        matrix = fitz.Matrix(zoom, zoom)
+        pix = page.get_pixmap(matrix=matrix, clip=region, alpha=False)
+    except Exception:
         return ""
-    ext = block.get("ext") or "png"
-    idx = len(list(assets_dir.iterdir())) + 1
-    filename = f"pdf_p{page_num + 1:03d}_{idx:03d}.{ext}"
-    (assets_dir / filename).write_bytes(img_bytes)
+    idx = len([p for p in assets_dir.iterdir() if p.suffix == ".png"]) + 1
+    filename = f"pdf_fig_p{page.number + 1:03d}_{idx:03d}.png"
+    pix.save(str(assets_dir / filename))
     return f'<figure><img src="{filename}" alt="" /></figure>'
