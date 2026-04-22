@@ -40,7 +40,43 @@ def transform(soup: BeautifulSoup) -> BeautifulSoup:
     # raises RSC-012 on dangling fragment hrefs. Marker emits these for
     # bibliography/cross-refs that land on pages outside the extracted range.
     _prune_dangling_fragments(soup)
+    # Promote schemeless URL refs (e.g. href="psychclassics.yorku.ca/...") to
+    # absolute http:// so epubcheck doesn't try to resolve them as
+    # EPUB-internal resource paths (RSC-007).
+    _fix_schemeless_links(soup)
+    # <p> in HTML can only contain phrasing content. If the source HTML has a
+    # block element (pre/table/figure/etc.) inside a <p>, unwrap the <p> so
+    # the block can live at flow level. We only hit this with messy web HTML;
+    # the PDF path doesn't produce this pattern.
+    _unwrap_p_with_blocks(soup)
     return soup
+
+
+def _fix_schemeless_links(soup: BeautifulSoup) -> None:
+    for a in soup.find_all("a", href=True):
+        href = a["href"].strip()
+        if not href:
+            continue
+        if href.startswith(
+            ("http://", "https://", "mailto:", "tel:", "ftp://", "#", "/")
+        ):
+            continue
+        # Schemeless link shape: has a dot (domain-like) and a slash → http://.
+        # Everything else (single word, bare #fragment that lost its hash) gets
+        # unwrapped because epubcheck will reject it as a missing resource.
+        if "." in href.split("/")[0] and "/" in href:
+            a["href"] = "http://" + href
+        else:
+            a.unwrap()
+
+
+def _unwrap_p_with_blocks(soup: BeautifulSoup) -> None:
+    for p in list(soup.find_all("p")):
+        if any(
+            child.name in _BLOCK_TAGS
+            for child in p.find_all(True, recursive=False)
+        ):
+            p.unwrap()
 
 
 def _prune_dangling_fragments(soup: BeautifulSoup) -> None:

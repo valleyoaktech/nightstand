@@ -1,8 +1,25 @@
 [project]
 name = "kindletools"
 version = "0.1.0"
-description = "Convert PDFs and web articles into Kindle-friendly EPUB 3, avoiding Send-to-Kindle E999 errors."
+description = "Convert academic PDFs and web articles into Kindle-friendly EPUB 3, designed to avoid Send-to-Kindle E999 errors."
+readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Brandon Sterne" }]
+keywords = ["kindle", "epub", "pdf", "arxiv", "ebook", "send-to-kindle"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Text Processing :: Markup :: HTML",
+    "Topic :: Text Processing :: Markup :: XML",
+]
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
@@ -13,18 +30,24 @@ dependencies = [
     "html5lib>=1.1",
     "ebooklib>=0.18",
     "pillow>=10.1",
+    "pymupdf>=1.24",
     "trafilatura>=2.0",
+    "latex2mathml>=3.77",
     "python-dotenv>=1.0",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
-    "marker-pdf>=1.8",
 ]
 
 [project.optional-dependencies]
+# Heavy ML dependency (~1.5 GB) — only needed for converting scanned PDFs.
+# Born-digital PDFs use the built-in PyMuPDF fast path with no extras.
+marker = ["marker-pdf>=1.8"]
 dev = ["pytest>=8.3", "pytest-asyncio>=0.24"]
 
-[project.scripts]
-kindletools = "kindletools.cli:main"
+[project.urls]
+Homepage = "https://github.com/YOUR_GITHUB_USERNAME/kindle-tools"
+Repository = "https://github.com/YOUR_GITHUB_USERNAME/kindle-tools"
+Issues = "https://github.com/YOUR_GITHUB_USERNAME/kindle-tools/issues"
 
 [build-system]
 requires = ["hatchling"]

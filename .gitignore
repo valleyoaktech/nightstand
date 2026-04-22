@@ -1,11 +1,30 @@
+# Secrets
 .env
+.env.local
+
+# Python
 .venv/
-output/
+venv/
 __pycache__/
 *.pyc
+*.pyo
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 *.egg-info/
 build/
 dist/
+
+# Generated output
+output/
 tmp/
+
+# Editor / OS
 .DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Claude Code per-project state
+.claude/
